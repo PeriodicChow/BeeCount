@@ -366,8 +366,13 @@ final class AgentAppFacade {
       final name = tool.definition.name;
       if (P0AgentPolicy.readTools.contains(name)) return true;
       if (!scope.allowsMutations) return false;
-      return name == 'record_transaction_from_text' ||
-          scope.allowsExplicitMemory;
+      // Transaction writes are the two ledger mutations P0 exposes; memory
+      // tools stay behind their own explicit-memory scope.
+      if (name == 'record_transaction_from_text' ||
+          name == 'update_transaction') {
+        return true;
+      }
+      return scope.allowsExplicitMemory;
     }));
     logger.debug('AgentCore', '本次运行工具目录已选择', {
       'runId': runId,

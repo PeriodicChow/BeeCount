@@ -493,6 +493,39 @@ void main() {
     expect(response.response.allowPromptSuggestions, isTrue);
   });
 
+  test('mutating runs expose the transaction update tool to the model',
+      () async {
+    final model = _CapturingModel();
+    final facade = AgentAppFacade(
+      memoryRepository: LocalAgentMemoryRepository(db),
+      toolGateway: gateway,
+      permissionStore: _MemoryPermissionStore(),
+      model: model,
+      runIdFactory: () => 'run-update-tool',
+    );
+
+    await facade.processMessage(message: '把昨天那笔 35 改成 42', ledgerId: 1);
+
+    expect(model.request?.availableToolNames, contains('update_transaction'));
+  });
+
+  test('read-only runs never expose the transaction update tool', () async {
+    final model = _CapturingModel();
+    final facade = AgentAppFacade(
+      memoryRepository: LocalAgentMemoryRepository(db),
+      toolGateway: gateway,
+      permissionStore: _MemoryPermissionStore(),
+      model: model,
+      runIdFactory: () => 'run-update-tool-readonly',
+    );
+
+    await facade.processMessage(
+        message: '把昨天那笔 35 改成 42', ledgerId: 1, readOnly: true);
+
+    expect(model.request?.availableToolNames,
+        isNot(contains('update_transaction')));
+  });
+
   test('category breakdown satisfies a request that also mentions a period',
       () async {
     final facade = AgentAppFacade(
