@@ -1,0 +1,120 @@
+name: Build APK
+
+# fork 专用：只构建 Android，不受上游 iOS 任务影响。
+# 用于在没有 Apple 证书的环境下产出可安装的 release APK 与 GitHub Release。
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "版本名（写入 pubspec version）"
+        required: true
+        default: "4.0.0-local"
+      version_code:
+        description: "Android versionCode"
+        required: true
+        default: "300"
+      create_release:
+        description: "构建完成后创建 GitHub Release"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    name: Android (release APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      VERSION_NAME: ${{ inputs.version_name }}
+      VERSION_CODE: ${{ inputs.version_code }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android build tools
+        run: sdkmanager --install "platform-tools" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.27.3"
+          channel: stable
+          cache: true
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Update pubspec version
+        run: |
+          set -euo pipefail
+          sed -i "s/^version: .*/version: ${VERSION_NAME}+${VERSION_CODE}/" pubspec.yaml
+          grep "^version:" pubspec.yaml
+
+      - name: Build APK (release)
+        run: |
+          export CI_VERSION="$VERSION_NAME"
+          export GIT_COMMIT="${{ github.sha }}"
+          export BUILD_TIME="${{ github.run_id }}"
+          flutter build apk --release --flavor prod \
+            --dart-define=CI_VERSION="$CI_VERSION" \
+            --dart-define=GIT_COMMIT="$GIT_COMMIT" \
+            --dart-define=BUILD_TIME="$BUILD_TIME"
+
+      - name: Rename APKs
+        run: |
+          set -euo pipefail
+          DIR="build/app/outputs/apk/prod/release"
+          ls -la "$DIR"
+          for f in "$DIR"/*.apk; do
+            [ -f "$f" ] || continue
+            base="$(basename "$f")"
+            case "$base" in
+              app-prod-release-v*.apk) mv "$f" "$DIR/beecount-${VERSION_NAME}-arm64-v8a.apk" ;;
+              app-prod-armeabi-v7a-release-v*.apk) mv "$f" "$DIR/beecount-${VERSION_NAME}-armeabi-v7a.apk" ;;
+              app-prod-x86_64-release-v*.apk) mv "$f" "$DIR/beecount-${VERSION_NAME}-x86_64.apk" ;;
+              app-prod-universal-release-v*.apk) mv "$f" "$DIR/beecount-${VERSION_NAME}-universal.apk" ;;
+            esac
+          done
+          ls -la "$DIR"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: beecount-apk
+          if-no-files-found: error
+          path: build/app/outputs/apk/prod/release/beecount-*.apk
+
+      - name: Create GitHub Release
+        if: inputs.create_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="apk-${VERSION_NAME}-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" \
+            build/app/outputs/apk/prod/release/beecount-*.apk \
+            --title "BeeCount ${VERSION_NAME} APK" \
+            --notes "由 fork 的 Build APK 工作流构建。
+          
+          - 包名：com.tntlikely.beecount
+          - versionCode：${VERSION_CODE}
+          - 签名：CI 兜底 debug keystore（仅供本地安装测试，不可上架）
+          - 提交：${{ github.sha }}" \
+            --latest=false
+          echo "release tag: $TAG"
