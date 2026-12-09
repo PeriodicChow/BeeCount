@@ -632,8 +632,13 @@ final class AgentAppFacade {
               (l10n ?? resolveAppLocalizations(null)).agentQueryPartial
             ].join('\n\n'))
           : baseResponse;
-      final response = resolved.withFollowUpSuggestions(suggestions,
+      final responded = resolved.withFollowUpSuggestions(suggestions,
           allowPromptSuggestions: canSuggest, queryContext: queryContext);
+      final updateReceipt = localTools.savedUpdate;
+      final response = updateReceipt != null && updateReceipt.success
+          ? responded.withUpdates(
+              [for (final row in updateReceipt.updates) row.toToolData()])
+          : responded;
       logger.info('AgentCore', '运行结果已生成', {
         'runId': runId,
         'responseType': response.type,

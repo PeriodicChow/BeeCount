@@ -2260,6 +2260,42 @@ abstract class AppLocalizations {
   /// **'Dining'**
   String get iconCategoryDining;
 
+  /// No description provided for @importMappingAutoApplied.
+  ///
+  /// In en, this message translates to:
+  /// **'Applied {count} saved mappings'**
+  String importMappingAutoApplied(int count);
+
+  /// No description provided for @importMappingRememberLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Remember these mappings for the next import'**
+  String get importMappingRememberLabel;
+
+  /// No description provided for @importMappingAiSuggest.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggest mappings with AI'**
+  String get importMappingAiSuggest;
+
+  /// No description provided for @importMappingAiHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only unmatched category names are sent; amounts, merchants and notes are not.'**
+  String get importMappingAiHint;
+
+  /// No description provided for @importMappingAiEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No unmatched categories need an AI suggestion.'**
+  String get importMappingAiEmpty;
+
+  /// No description provided for @importMappingAiFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not get AI suggestions; the import flow is unchanged.'**
+  String get importMappingAiFailed;
+
   /// No description provided for @importTitle.
   ///
   /// In en, this message translates to:
@@ -11133,6 +11169,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'view recurring transactions'**
   String get agentToolRecurringTransactions;
+
+  /// No description provided for @agentUpdateDoneCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} transactions updated'**
+  String agentUpdateDoneCount(int count);
+
+  /// No description provided for @agentUpdateDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Transaction updated'**
+  String get agentUpdateDone;
+
+  /// No description provided for @agentUpdateUndoFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo failed: this transaction was changed or no longer exists.'**
+  String get agentUpdateUndoFailed;
+
+  /// No description provided for @agentToolUpdateTransaction.
+  ///
+  /// In en, this message translates to:
+  /// **'update transaction'**
+  String get agentToolUpdateTransaction;
+
+  /// No description provided for @agentToolUpdateTransactionDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Update one existing transaction in the current ledger (amount, category, account, note or time). Requires authorization before it runs.'**
+  String get agentToolUpdateTransactionDescription;
+
+  /// No description provided for @agentAuthorizationTransactionId.
+  ///
+  /// In en, this message translates to:
+  /// **'Transaction ID'**
+  String get agentAuthorizationTransactionId;
+
+  /// No description provided for @agentAuthorizationUpdateFields.
+  ///
+  /// In en, this message translates to:
+  /// **'Changed fields'**
+  String get agentAuthorizationUpdateFields;
 
   /// No description provided for @agentToolRecordTransaction.
   ///

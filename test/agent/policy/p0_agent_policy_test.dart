@@ -138,6 +138,68 @@ void main() {
   });
 
   test(
+      'P0 policy permits update_transaction only for a positive id in foreground',
+      () {
+    expect(
+        policy
+            .decide(
+                request(),
+                AgentToolCall(
+                    name: 'update_transaction',
+                    arguments: const {'transactionId': 5}))
+            .isAllowed,
+        isTrue);
+    expect(
+        policy
+            .decide(
+                request(isForeground: false),
+                AgentToolCall(
+                    name: 'update_transaction',
+                    arguments: const {'transactionId': 5}))
+            .isAllowed,
+        isFalse);
+    expect(
+        policy
+            .decide(request(),
+                AgentToolCall(name: 'update_transaction', arguments: const {}))
+            .isAllowed,
+        isFalse);
+    final readOnly = AgentRequest(
+        text: 'x',
+        scope: const AgentScope(
+            id: 'read-only', ledgerId: 1, allowsMutations: false));
+    expect(
+        policy
+            .decide(
+                readOnly,
+                AgentToolCall(
+                    name: 'update_transaction',
+                    arguments: const {'transactionId': 5}))
+            .isAllowed,
+        isFalse);
+    expect(
+        policy
+            .decide(
+                request(),
+                AgentToolCall(
+                    name: 'update_transaction',
+                    arguments: const {
+                      'transactionIds': [5, 6]
+                    }))
+            .isAllowed,
+        isTrue);
+    expect(
+        policy
+            .decide(
+                request(),
+                AgentToolCall(
+                    name: 'update_transaction',
+                    arguments: const {'transactionIds': <int>[]}))
+            .isAllowed,
+        isFalse);
+  });
+
+  test(
       'recognizes explicit memory intent without treating ordinary chat as consent',
       () {
     expect(P0AgentPolicy.hasExplicitMemoryIntent('请记住我喜欢喝茶'), isTrue);

@@ -1195,6 +1195,26 @@ class AppLocalizationsKo extends AppLocalizations {
   String get iconCategoryDining => '식사';
 
   @override
+  String importMappingAutoApplied(int count) {
+    return 'Applied $count saved mappings';
+  }
+
+  @override
+  String get importMappingRememberLabel => 'Remember these mappings for the next import';
+
+  @override
+  String get importMappingAiSuggest => 'Suggest mappings with AI';
+
+  @override
+  String get importMappingAiHint => 'Only unmatched category names are sent; amounts, merchants and notes are not.';
+
+  @override
+  String get importMappingAiEmpty => 'No unmatched categories need an AI suggestion.';
+
+  @override
+  String get importMappingAiFailed => 'Could not get AI suggestions; the import flow is unchanged.';
+
+  @override
   String get importTitle => '명세서 가져오기';
 
   @override
@@ -5870,6 +5890,29 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get agentToolRecurringTransactions => 'view recurring transactions';
+
+  @override
+  String agentUpdateDoneCount(int count) {
+    return '$count transactions updated';
+  }
+
+  @override
+  String get agentUpdateDone => 'Transaction updated';
+
+  @override
+  String get agentUpdateUndoFailed => 'Undo failed: this transaction was changed or no longer exists.';
+
+  @override
+  String get agentToolUpdateTransaction => 'update transaction';
+
+  @override
+  String get agentToolUpdateTransactionDescription => 'Update one existing transaction in the current ledger (amount, category, account, note or time). Requires authorization before it runs.';
+
+  @override
+  String get agentAuthorizationTransactionId => 'Transaction ID';
+
+  @override
+  String get agentAuthorizationUpdateFields => 'Changed fields';
 
   @override
   String get agentToolRecordTransaction => 'record transaction';

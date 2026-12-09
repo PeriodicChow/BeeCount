@@ -620,6 +620,8 @@ class _AIChatControlsState extends ConsumerState<AIChatControls>
                 leading: const BeeLineIcon('ReceiptText', size: 18),
                 onTap: () => LedgerEvidenceSheet.show(context,
                     ledgerId: ledger, queries: queries)),
+          if (_updateReceipts(data).isNotEmpty)
+            _buildUpdateReceipts(message, data),
           if (responseAction != null) _buildResponseAction(responseAction),
         ]),
       );
@@ -1433,6 +1435,7 @@ class _AIChatControlsState extends ConsumerState<AIChatControls>
       metadata.addAll(Map<String, Object?>.from(jsonDecode(_encodeBillMetadata(
           response.bills, response.transactionIds, const <int>{})) as Map));
     }
+    if (response.updates.isNotEmpty) metadata['updates'] = response.updates;
     if (response.action != null) metadata['action'] = response.action!.name;
     if (response.followUpSuggestions.isNotEmpty) {
       metadata.addAll(AssistantFollowUpMetadata.encode(
@@ -1592,6 +1595,160 @@ class _AIChatControlsState extends ConsumerState<AIChatControls>
     if (!mounted) return;
     if (!undone) {
       showBeeToast(context, l.aiChatUndoFailed, tone: BeeTone.error);
+      return;
+    }
+    ref.read(statsRefreshProvider.notifier).state++;
+    await PostProcessor.sync(ref, ledgerId: ledger);
+    if (mounted) showBeeToast(context, l.aiChatUndone, tone: BeeTone.success);
+  }
+
+  static List<Map> _updateReceipts(Map data) {
+    final raw = data['updates'];
+    if (raw is List) return raw.whereType<Map>().toList();
+    if (raw is Map) return [raw];
+    return const [];
+  }
+
+  String _updateFieldLabel(
+          AppLocalizations l, Object? field) =>
+      switch (field) {
+        'amount' => l.importFieldAmount,
+        'type' => l.importFieldType,
+        'category' => l.importFieldCategory,
+        'account' => l.importFieldAccount,
+        'note' => l.importFieldNote,
+        'happenedAt' => l.importFieldDate,
+        _ => '${field ?? ''}',
+      };
+
+  String _updateValue(Object? value) {
+    if (value == null) return '—';
+    if (value is num) {
+      return value == value.truncateToDouble()
+          ? value.toInt().toString()
+          : value.toString();
+    }
+    final text = value.toString();
+    return text.isEmpty ? '—' : text;
+  }
+
+  Widget _buildUpdateReceipts(Message message, Map data) {
+    final l = AppLocalizations.of(context);
+    final undone = data['updatesUndone'] == true;
+    final receipts = _updateReceipts(data);
+    final title = receipts.length > 1
+        ? l.agentUpdateDoneCount(receipts.length)
+        : l.agentUpdateDone;
+    return BeeSurface(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        const BeeLineIcon('CircleCheck', size: 16),
+        const SizedBox(width: 6),
+        Expanded(
+            child: Text(undone ? l.aiChatUndone : title,
+                style: Theme.of(context).textTheme.labelMedium)),
+      ]),
+      const SizedBox(height: 8),
+      for (var index = 0; index < receipts.length; index++) ...[
+        if (receipts.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              '#${receipts[index]['transactionId'] ?? (receipts[index]['before'] as Map?)?['id'] ?? ''}',
+              style: TextStyle(
+                  fontSize: 11, color: Theme.of(context).hintColor),
+            ),
+          ),
+        for (final change in (receipts[index]['changes'] as List? ?? const []))
+          if (change is Map)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(children: [
+                Expanded(child: Text(_updateFieldLabel(l, change['field']))),
+                Text(
+                  _updateValue(change['before']),
+                  style: TextStyle(
+                      decoration: TextDecoration.lineThrough,
+                      color: Theme.of(context).hintColor),
+                ),
+                const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6),
+                    child: Text('→')),
+                Text(_updateValue(change['after'])),
+              ]),
+            ),
+      ],
+      if (!undone)
+        Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+                key: const ValueKey('agent-update-undo'),
+                onPressed: () => _handleUndoUpdate(message.id),
+                child: Text(l.billCardUndo))),
+    ]));
+  }
+
+  Future<void> _handleUndoUpdate(int messageId) async {
+    final db = ref.read(databaseProvider);
+    final repo = ref.read(repositoryProvider);
+    final ledger = ref.read(currentLedgerIdProvider);
+    final conversation = _conversationId;
+    final l = AppLocalizations.of(context);
+    bool undone;
+    try {
+      undone = await db.transaction(() async {
+        final message = await repo.getMessageById(messageId);
+        if (message == null ||
+            message.conversationId != conversation ||
+            message.metadata == null) {
+          return false;
+        }
+        final data = _saved(message).data;
+        final receipts = _updateReceipts(data);
+        if (receipts.isEmpty) return false;
+        final restores = <({int id, Map before})>[];
+        for (final receipt in receipts) {
+          final before = receipt['before'];
+          final after = receipt['transaction'];
+          if (before is! Map || after is! Map) return false;
+          final rawId = receipt['transactionId'] ?? before['id'];
+          if (rawId is! int) return false;
+          final current = await repo.getTransactionById(rawId);
+          if (current == null || current.ledgerId != ledger) return false;
+          final afterCategory = (after['category'] as Map?)?['id'];
+          final afterAccount = (after['account'] as Map?)?['id'];
+          if (current.amount != (after['amount'] as num?)?.toDouble() ||
+              current.type != after['type'] ||
+              current.categoryId != afterCategory ||
+              current.accountId != afterAccount) {
+            return false;
+          }
+          restores.add((id: rawId, before: before));
+        }
+
+        for (final restore in restores) {
+          await repo.updateTransaction(
+            id: restore.id,
+            type: restore.before['type'] as String,
+            amount: (restore.before['amount'] as num).toDouble(),
+            categoryId: (restore.before['category'] as Map?)?['id'] as int?,
+            accountId: (restore.before['account'] as Map?)?['id'],
+            note: restore.before['note'] as String?,
+            happenedAt:
+                DateTime.tryParse(restore.before['happenedAt'] as String? ?? ''),
+          );
+        }
+        await repo.updateMessage(message.copyWith(
+            metadata: Value(jsonEncode({...data, 'updatesUndone': true}))));
+        return true;
+      });
+    } catch (error, stack) {
+      logger.error('AIChat', '撤销修改失败', error, stack);
+      undone = false;
+    }
+    if (!mounted) return;
+    if (!undone) {
+      showBeeToast(context, l.agentUpdateUndoFailed, tone: BeeTone.error);
       return;
     }
     ref.read(statsRefreshProvider.notifier).state++;

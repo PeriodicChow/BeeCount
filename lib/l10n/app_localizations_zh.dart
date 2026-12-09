@@ -1195,6 +1195,26 @@ class AppLocalizationsZh extends AppLocalizations {
   String get iconCategoryDining => '餐饮';
 
   @override
+  String importMappingAutoApplied(int count) {
+    return '已自动套用 $count 条保存的映射';
+  }
+
+  @override
+  String get importMappingRememberLabel => '记住本次映射，下次导入自动套用';
+
+  @override
+  String get importMappingAiSuggest => 'AI 帮我映射';
+
+  @override
+  String get importMappingAiHint => '只发送未匹配的分类名称，不发送金额、商户或备注。';
+
+  @override
+  String get importMappingAiEmpty => '没有需要 AI 判断的未匹配分类。';
+
+  @override
+  String get importMappingAiFailed => 'AI 建议获取失败，已保持原流程。';
+
+  @override
   String get importTitle => '导入账单';
 
   @override
@@ -5864,6 +5884,29 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get agentToolRecurringTransactions => '查看周期账单';
+
+  @override
+  String agentUpdateDoneCount(int count) {
+    return '已修改 $count 笔账单';
+  }
+
+  @override
+  String get agentUpdateDone => '已修改这笔账单';
+
+  @override
+  String get agentUpdateUndoFailed => '撤销失败：这笔账单已被改动或不存在。';
+
+  @override
+  String get agentToolUpdateTransaction => '修改交易';
+
+  @override
+  String get agentToolUpdateTransactionDescription => '修改当前账本中一笔已有交易（金额、分类、账户、备注或时间），执行前需要授权。';
+
+  @override
+  String get agentAuthorizationTransactionId => '交易编号';
+
+  @override
+  String get agentAuthorizationUpdateFields => '修改字段';
 
   @override
   String get agentToolRecordTransaction => '记录交易';
@@ -12177,6 +12220,26 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get iconCategoryDining => '餐飲';
 
   @override
+  String importMappingAutoApplied(int count) {
+    return '已自動套用 $count 條儲存的對應';
+  }
+
+  @override
+  String get importMappingRememberLabel => '記住本次對應，下次匯入自動套用';
+
+  @override
+  String get importMappingAiSuggest => 'AI 幫我對應';
+
+  @override
+  String get importMappingAiHint => '只傳送未相符的分類名稱，不傳送金額、商家或備註。';
+
+  @override
+  String get importMappingAiEmpty => '沒有需要 AI 判斷的未相符分類。';
+
+  @override
+  String get importMappingAiFailed => '取得 AI 建議失敗，已維持原本流程。';
+
+  @override
   String get importTitle => '匯入帳單';
 
   @override
@@ -16846,6 +16909,29 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get agentToolRecurringTransactions => '查看週期帳單';
+
+  @override
+  String agentUpdateDoneCount(int count) {
+    return '已修改 $count 筆帳單';
+  }
+
+  @override
+  String get agentUpdateDone => '已修改這筆帳單';
+
+  @override
+  String get agentUpdateUndoFailed => '撤銷失敗：這筆帳單已被改動或不存在。';
+
+  @override
+  String get agentToolUpdateTransaction => '修改交易';
+
+  @override
+  String get agentToolUpdateTransactionDescription => '修改目前帳本中一筆既有交易（金額、分類、帳戶、備註或時間），執行前需要授權。';
+
+  @override
+  String get agentAuthorizationTransactionId => '交易編號';
+
+  @override
+  String get agentAuthorizationUpdateFields => '修改欄位';
 
   @override
   String get agentToolRecordTransaction => '記錄交易';

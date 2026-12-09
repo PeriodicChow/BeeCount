@@ -204,10 +204,11 @@ void main() {
           'get_budget_status',
           'get_recurring_transactions',
           'record_transaction_from_text',
+          'update_transaction',
           'save_explicit_memory',
           'forget_memory',
         ]));
-    expect(all.length, 9);
+    expect(all.length, 10);
     expect(all['save_explicit_memory'], AgentToolPermission.alwaysAllow);
   });
 }

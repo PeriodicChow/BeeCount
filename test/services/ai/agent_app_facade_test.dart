@@ -1522,6 +1522,53 @@ final class _CapturingModel implements AgentModel {
 }
 
 final class _FakeGateway implements LocalAgentToolGateway {
+  @override
+  Future<AgentTransactionSummary?> getTransaction({
+    required int ledgerId,
+    required int transactionId,
+  }) async =>
+      null;
+
+  @override
+  Future<AgentUpdateToolResult> updateTransaction({
+    required int ledgerId,
+    required int transactionId,
+    double? amount,
+    String? type,
+    String? categoryName,
+    String? accountName,
+    String? note,
+    DateTime? happenedAt,
+  }) async =>
+      const AgentUpdateToolResult(success: false, reason: 'not_supported');
+
+  @override
+  Future<AgentBatchUpdateToolResult> updateTransactions({
+    required int ledgerId,
+    required List<int> transactionIds,
+    double? amount,
+    String? type,
+    String? categoryName,
+    String? accountName,
+    String? note,
+    DateTime? happenedAt,
+  }) async {
+    final updates = <AgentUpdateToolResult>[];
+    for (final id in transactionIds) {
+      updates.add(await updateTransaction(
+        ledgerId: ledgerId,
+        transactionId: id,
+        amount: amount,
+        type: type,
+        categoryName: categoryName,
+        accountName: accountName,
+        note: note,
+        happenedAt: happenedAt,
+      ));
+    }
+    return AgentBatchUpdateToolResult(updates: updates);
+  }
+
   final List<String> recordedTexts = [];
   final List<String> savedMemories = [];
   bool throwOnQuery = false;

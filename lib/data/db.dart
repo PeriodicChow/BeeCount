@@ -495,6 +495,23 @@ class SharedLedgerTags extends Table {
   Set<Column> get primaryKey => {ledgerSyncId, syncId};
 }
 
+/// 导入账单时保存的分类映射（源分类名 → 本账本目标分类）。
+/// 仅本机使用，不参与云同步；同一账本 + 来源类型下源分类名唯一。
+class ImportCategoryMappings extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get ledgerId => integer()();
+  TextColumn get sourceType => text()(); // alipay / wechat / generic
+  TextColumn get sourceName => text()();
+  IntColumn get categoryId => integer()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  List<String> get customConstraints => const [
+        'UNIQUE(ledger_id, source_type, source_name)',
+      ];
+}
+
 @DriftDatabase(tables: [
   Ledgers,
   Accounts,
@@ -522,6 +539,7 @@ class SharedLedgerTags extends Table {
   PendingTransactionMoves,
   ExchangeRates,
   ExchangeRateOverrides,
+  ImportCategoryMappings,
 ])
 class BeeDatabase extends _$BeeDatabase {
   BeeDatabase() : super(_openConnection());
@@ -532,7 +550,7 @@ class BeeDatabase extends _$BeeDatabase {
   BeeDatabase.forTesting(QueryExecutor executor) : super(executor);
 
   @override
-  int get schemaVersion => 37;
+  int get schemaVersion => 38;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -1305,6 +1323,9 @@ class BeeDatabase extends _$BeeDatabase {
               await _addColumnIfMissing('local_changes', column.key,
                   'ALTER TABLE local_changes ADD COLUMN ${column.key} ${column.value}');
             }
+          }
+          if (from < 38) {
+            await migrator.createTable(importCategoryMappings);
           }
         },
         onCreate: (m) async {

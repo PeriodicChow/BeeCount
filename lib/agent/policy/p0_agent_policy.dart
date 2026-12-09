@@ -56,6 +56,22 @@ final class P0AgentPolicy implements AgentPolicy {
           : const AgentPolicyDecision.deny('记账来源必须是当前用户消息。');
     }
 
+    if (call.name == 'update_transaction') {
+      if (!request.scope.isForeground) {
+        return const AgentPolicyDecision.deny('后台任务不能直接改账。');
+      }
+      final ids = <int>[];
+      final single = call.arguments['transactionId'];
+      if (single is int && single > 0) ids.add(single);
+      final many = call.arguments['transactionIds'];
+      if (many is List) {
+        ids.addAll(many.whereType<int>().where((id) => id > 0));
+      }
+      return ids.isNotEmpty
+          ? const AgentPolicyDecision.allow()
+          : const AgentPolicyDecision.deny('缺少要修改的交易。');
+    }
+
     if (call.name == 'save_explicit_memory' || call.name == 'forget_memory') {
       if (!request.scope.isForeground || !request.scope.allowsExplicitMemory) {
         return const AgentPolicyDecision.deny('仅能响应用户明确的记忆操作。');

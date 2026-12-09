@@ -224,6 +224,45 @@ final class LocalAgentToolCatalog {
       parameters: _emptyParameters,
     ),
     core.AgentNativeToolDefinition(
+      name: 'update_transaction',
+      description:
+          '修改当前账本中已有的交易，属于写操作，需要通过权限策略。transactionId 或 transactionIds 必须来自本次对话 query_transactions 返回的 id，不能凭记忆或推测填写；批量修改时把所有要改的 id 放进 transactionIds，最多 20 笔，且每笔应用同一组字段变化。只传需要修改的字段，金额必须大于 0。任何一笔无法修改时整批都不会写入。成功结果返回每笔的交易明细、变更前快照和 changes 列表，供界面展示与撤销。',
+      parameters: {
+        'type': 'object',
+        'properties': {
+          'transactionId': {
+            'type': 'integer',
+            'minimum': 1,
+            'description': '单笔修改时使用；与 transactionIds 二选一。',
+          },
+          'transactionIds': {
+            'type': 'array',
+            'items': {'type': 'integer', 'minimum': 1},
+            'minItems': 1,
+            'maxItems': 20,
+            'description': '批量修改时使用：同一组字段变化应用到这些交易。',
+          },
+          'amount': {'type': 'number', 'exclusiveMinimum': 0},
+          'type': {
+            'type': 'string',
+            'enum': ['expense', 'income'],
+            'description': '修改后仍是收支交易；转账不通过本工具修改。',
+          },
+          'category': {
+            'type': 'string',
+            'description': '目标分类名称；必须与最终收支类型一致。'
+          },
+          'account': {'type': 'string', 'description': '目标账户名称。'},
+          'note': {'type': 'string'},
+          'time': {
+            'type': 'string',
+            'description': '用户明确修改时间时传 ISO 8601。'
+          },
+        },
+        'additionalProperties': false,
+      },
+    ),
+    core.AgentNativeToolDefinition(
       name: 'record_transaction_from_text',
       description:
           '将当前用户明确提供的原始交易文本记录到当前账本，会创建本地交易数据，属于写操作，需要通过权限策略。sourceText 必须逐字等于当前用户消息；同一条消息只允许成功记账一次。成功结果返回最终落库的交易 ID、完整交易明细、关联分类、账户、标签和未转换币种；不要把保存前的推测当成结果。',

@@ -24,6 +24,7 @@ final class AgentToolPresentation {
         'get_budget_status' ||
         'get_recurring_transactions' ||
         'record_transaction_from_text' ||
+        'update_transaction' ||
         'save_explicit_memory' ||
         'forget_memory' =>
           label(l10n, toolName),
@@ -153,6 +154,7 @@ final class AgentToolPresentation {
         'get_budget_status' => l10n.agentToolBudgetStatus,
         'get_recurring_transactions' => l10n.agentToolRecurringTransactions,
         'record_transaction_from_text' => l10n.agentToolRecordTransaction,
+        'update_transaction' => l10n.agentToolUpdateTransaction,
         'save_explicit_memory' => l10n.agentToolSaveMemory,
         'forget_memory' => l10n.agentToolForgetMemory,
         _ => toolName,
@@ -172,6 +174,7 @@ final class AgentToolPresentation {
           l10n.agentToolRecurringTransactionsDescription,
         'record_transaction_from_text' =>
           l10n.agentToolRecordTransactionDescription,
+        'update_transaction' => l10n.agentToolUpdateTransactionDescription,
         'save_explicit_memory' => l10n.agentToolSaveMemoryDescription,
         'forget_memory' => l10n.agentToolForgetMemoryDescription,
         _ => l10n.agentToolUnknownDescription,
@@ -244,6 +247,36 @@ final class AgentToolPresentation {
       return result;
     }
 
+    if (toolName == 'update_transaction') {
+      final result = <({String label, String value})>[];
+      final id = arguments['transactionId'];
+      if (id is int) {
+        result.add(
+          (label: l10n.agentAuthorizationTransactionId, value: '#$id'),
+        );
+      }
+      final fields = <String>[
+        for (final key in const [
+          'amount',
+          'type',
+          'category',
+          'account',
+          'note',
+          'time',
+        ])
+          if (arguments[key] != null) _argumentLabel(l10n, key),
+      ];
+      if (fields.isNotEmpty) {
+        result.add(
+          (
+            label: l10n.agentAuthorizationUpdateFields,
+            value: fields.join('、'),
+          ),
+        );
+      }
+      return result;
+    }
+
     const allowedKeys = {'content', 'memoryId'};
     return [
       for (final entry in arguments.entries)
@@ -271,6 +304,12 @@ final class AgentToolPresentation {
         'categoryIds' => l10n.agentAuthorizationCategoryIds,
         'tagIds' => l10n.agentAuthorizationTagIds,
         'accountIds' => l10n.agentAuthorizationAccountIds,
+        'amount' => l10n.importFieldAmount,
+        'type' => l10n.importFieldType,
+        'category' => l10n.importFieldCategory,
+        'account' => l10n.importFieldAccount,
+        'note' => l10n.importFieldNote,
+        'time' => l10n.importFieldDate,
         _ => key,
       };
 

@@ -14,6 +14,8 @@ import '../../../../services/import/parsers/wechat_parser.dart';
 import '../../../../services/billing/post_processor.dart';
 import '../../../../services/data_import_service.dart';
 import '../../../../services/import/account_currency_plan.dart';
+import '../../../../services/ai/category_mapping_suggestion_service.dart';
+import '../../../../data/repositories/import_category_mapping_repository.dart';
 import '../../../../utils/date_parser.dart';
 import 'import_source.dart';
 import '../../../shared/scaffold/widgets/page_scaffold.dart';
@@ -60,6 +62,10 @@ class _ImportConfirmControlsState extends ConsumerState<ImportConfirmControls> {
   bool _cancelled = false;
   List<String> distinctCategories = [];
   Map<String, int?> categoryMapping = {}; // 源分类名 -> 目标分类ID（null表示保持原名）
+  bool rememberMappings = true;
+  bool aiSuggesting = false;
+  int _savedAppliedCount = 0;
+  final Map<String, double> aiConfidences = {};
   Future<List<schema.Category>>? allCategoriesFuture;
   late final BillParser _billParser;
 
@@ -274,6 +280,44 @@ class _ImportConfirmControlsState extends ConsumerState<ImportConfirmControls> {
                                                 distinctCategories[index]] =
                                             value)),
                               ],
+                              if (_savedAppliedCount > 0) ...[
+                                const SizedBox(height: 12),
+                                Text(
+                                    l.importMappingAutoApplied(
+                                        _savedAppliedCount),
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: Theme.of(context).hintColor)),
+                              ],
+                              const SizedBox(height: 8),
+                              Row(children: [
+                                Expanded(
+                                    child: Text(l.importMappingRememberLabel,
+                                        style: const TextStyle(fontSize: 12))),
+                                Switch(
+                                    value: rememberMappings,
+                                    onChanged: (value) => setState(
+                                        () => rememberMappings = value)),
+                              ]),
+                              const SizedBox(height: 4),
+                              OutlinedButton.icon(
+                                  key: const ValueKey('import-ai-mapping'),
+                                  onPressed:
+                                      aiSuggesting ? null : _suggestWithAi,
+                                  icon: aiSuggesting
+                                      ? const SizedBox(
+                                          width: 14,
+                                          height: 14,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2))
+                                      : const Icon(Icons.auto_awesome,
+                                          size: 16),
+                                  label: Text(l.importMappingAiSuggest)),
+                              const SizedBox(height: 4),
+                              Text(l.importMappingAiHint,
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: Theme.of(context).hintColor)),
                             ]);
                       })),
             ],
@@ -322,6 +366,86 @@ class _ImportConfirmControlsState extends ConsumerState<ImportConfirmControls> {
     }
     _buildDistinctCategories();
     setState(() => step = 1);
+    _applySavedMappings();
+  }
+
+  ImportCategoryMappingRepository _mappingRepository() =>
+      ImportCategoryMappingRepository(ref.read(databaseProvider));
+
+  Future<List<schema.Category>> _categories() async =>
+      await (allCategoriesFuture ?? _loadAllCategories(ref));
+
+  /// 精确同名优先，其次套用已保存映射；两者都不命中时保持未匹配。
+  Future<void> _applySavedMappings() async {
+    final ledgerId = ref.read(currentLedgerIdProvider);
+    final saved = await _mappingRepository()
+        .load(ledgerId: ledgerId, sourceType: widget.billType.name);
+    if (saved.isEmpty) return;
+    final categories = await _categories();
+    if (!mounted) return;
+    final exactNames = {for (final category in categories) category.name};
+    var applied = 0;
+    setState(() {
+      for (final entry in saved.entries) {
+        if (!categoryMapping.containsKey(entry.key)) continue;
+        if (exactNames.contains(entry.key)) continue;
+        categoryMapping[entry.key] = entry.value;
+        applied++;
+      }
+      _savedAppliedCount = applied;
+    });
+  }
+
+  /// 用户主动触发：只把未匹配的源分类名发给模型，不发送账单明细。
+  Future<void> _suggestWithAi() async {
+    if (aiSuggesting) return;
+    final categories = await _categories();
+    final l = AppLocalizations.of(context);
+    final unmatched = [
+      for (final name in distinctCategories)
+        if (categoryMapping[name] == null) name,
+    ];
+    if (unmatched.isEmpty) {
+      showBeeToast(context, l.importMappingAiEmpty, tone: BeeTone.warning);
+      return;
+    }
+    setState(() => aiSuggesting = true);
+    try {
+      final suggestions = await const CategoryMappingSuggestionService()
+          .suggest(sourceNames: unmatched, categories: categories);
+      if (!mounted) return;
+      final byName = {for (final category in categories) category.name: category};
+      setState(() {
+        for (final suggestion in suggestions) {
+          final category = byName[suggestion.categoryName];
+          if (category == null) continue;
+          categoryMapping[suggestion.sourceName] = category.id;
+          aiConfidences[suggestion.sourceName] = suggestion.confidence;
+        }
+      });
+      if (suggestions.isEmpty) {
+        showBeeToast(context, l.importMappingAiEmpty, tone: BeeTone.warning);
+      }
+    } catch (_) {
+      if (mounted) {
+        showBeeToast(context, l.importMappingAiFailed, tone: BeeTone.warning);
+      }
+    } finally {
+      if (mounted) setState(() => aiSuggesting = false);
+    }
+  }
+
+  Future<void> _persistMappings(int ledgerId) async {
+    if (!rememberMappings || categoryMapping.isEmpty) return;
+    try {
+      await _mappingRepository().upsert(
+        ledgerId: ledgerId,
+        sourceType: widget.billType.name,
+        mapping: categoryMapping,
+      );
+    } catch (_) {
+      // 保存映射失败不阻断导入本身。
+    }
   }
 
   Future<void> _startImport() async {
@@ -335,6 +459,7 @@ class _ImportConfirmControlsState extends ConsumerState<ImportConfirmControls> {
     });
     final repo = ref.read(repositoryProvider);
     final ledgerId = ref.read(currentLedgerIdProvider);
+    await _persistMappings(ledgerId);
 
     // v1.15.0: 获取当前账本的币种信息
     final currentLedger = await repo.getLedgerById(ledgerId);

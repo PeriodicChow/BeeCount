@@ -123,6 +123,87 @@ final class AgentTransactionSummary {
       };
 }
 
+/// Result of one single-transaction update. `before` and `after` are bounded
+/// tool snapshots so the conversation can show a diff and restore the original
+/// values without asking the model to reconstruct them.
+final class AgentUpdateToolResult {
+  const AgentUpdateToolResult({
+    required this.success,
+    this.transactionId,
+    this.reason,
+    this.before,
+    this.after,
+    this.changes = const [],
+  });
+
+  final bool success;
+  final int? transactionId;
+  final String? reason;
+  final Map<String, Object?>? before;
+  final Map<String, Object?>? after;
+  final List<Map<String, Object?>> changes;
+
+  bool get hasChanges => changes.isNotEmpty;
+
+  AgentUpdateToolResult copyWithTransactionId(int id) =>
+      AgentUpdateToolResult(
+        success: success,
+        transactionId: id,
+        reason: reason,
+        before: before,
+        after: after,
+        changes: changes,
+      );
+
+  Map<String, Object?> toToolData() => {
+        'success': success,
+        if (transactionId != null) 'transactionId': transactionId,
+        if (!success) 'reason': reason ?? 'unknown',
+        if (before != null) 'before': before,
+        if (after != null) 'transaction': after,
+        if (changes.isNotEmpty) 'changes': changes,
+      };
+}
+
+/// Outcome of a batch update. All items share one authorization and one undo.
+final class AgentBatchUpdateToolResult {
+  const AgentBatchUpdateToolResult({required this.updates});
+
+  final List<AgentUpdateToolResult> updates;
+
+  bool get success => updates.isNotEmpty && updates.every((row) => row.success);
+
+  int get updatedCount => updates.where((row) => row.success).length;
+
+  int get failedCount => updates.where((row) => !row.success).length;
+
+  Map<String, Object?> toToolData() {
+    final data = <String, Object?>{
+      'success': success,
+      'updated': updatedCount,
+      'items': [for (final row in updates) row.toToolData()],
+      if (!success)
+        'failed': [
+          for (final row in updates)
+            if (!row.success)
+              {
+                'transactionId': row.transactionId,
+                'reason': row.reason ?? 'unknown',
+              },
+        ],
+    };
+    if (updates.length == 1) {
+      final single = updates.first.toToolData();
+      data.addAll({
+        if (single['before'] != null) 'before': single['before'],
+        if (single['transaction'] != null) 'transaction': single['transaction'],
+        if (single['changes'] != null) 'changes': single['changes'],
+      });
+    }
+    return data;
+  }
+}
+
 final class AgentBudgetUsageSummary {
   const AgentBudgetUsageSummary({
     required this.used,
@@ -337,6 +418,39 @@ abstract interface class LocalAgentToolGateway {
   Future<bool> forgetMemory({
     required int ledgerId,
     required int memoryId,
+  });
+
+  /// Loads one transaction from the current ledger, or null when it does not
+  /// exist or belongs to another ledger. The update tool uses this both to
+  /// prove the target exists and to capture the undo snapshot.
+  Future<AgentTransactionSummary?> getTransaction({
+    required int ledgerId,
+    required int transactionId,
+  });
+
+  /// Applies a single-transaction update. Only the supplied fields change.
+  Future<AgentUpdateToolResult> updateTransaction({
+    required int ledgerId,
+    required int transactionId,
+    double? amount,
+    String? type,
+    String? categoryName,
+    String? accountName,
+    String? note,
+    DateTime? happenedAt,
+  });
+
+  /// Applies the same field changes to several located transactions atomically.
+  /// Either every row updates or none does; each row carries its own snapshot.
+  Future<AgentBatchUpdateToolResult> updateTransactions({
+    required int ledgerId,
+    required List<int> transactionIds,
+    double? amount,
+    String? type,
+    String? categoryName,
+    String? accountName,
+    String? note,
+    DateTime? happenedAt,
   });
 }
 
@@ -655,6 +769,206 @@ final class BeeCountLocalAgentToolGateway implements LocalAgentToolGateway {
     required int memoryId,
   }) =>
       _memoryRepository.forget(memoryId, ledgerId: ledgerId);
+
+  @override
+  Future<AgentTransactionSummary?> getTransaction({
+    required int ledgerId,
+    required int transactionId,
+  }) async {
+    final rows = await _summarizeTransactionsByIds(ledgerId, [transactionId]);
+    for (final row in rows) {
+      if (row.id == transactionId && row.ledgerId == ledgerId) return row;
+    }
+    return null;
+  }
+
+  @override
+  Future<AgentUpdateToolResult> updateTransaction({
+    required int ledgerId,
+    required int transactionId,
+    double? amount,
+    String? type,
+    String? categoryName,
+    String? accountName,
+    String? note,
+    DateTime? happenedAt,
+  }) async {
+    final batch = await updateTransactions(
+      ledgerId: ledgerId,
+      transactionIds: [transactionId],
+      amount: amount,
+      type: type,
+      categoryName: categoryName,
+      accountName: accountName,
+      note: note,
+      happenedAt: happenedAt,
+    );
+    return batch.updates.isEmpty
+        ? const AgentUpdateToolResult(success: false, reason: 'not_found')
+        : batch.updates.first;
+  }
+
+  @override
+  Future<AgentBatchUpdateToolResult> updateTransactions({
+    required int ledgerId,
+    required List<int> transactionIds,
+    double? amount,
+    String? type,
+    String? categoryName,
+    String? accountName,
+    String? note,
+    DateTime? happenedAt,
+  }) async {
+    if (transactionIds.isEmpty) {
+      return const AgentBatchUpdateToolResult(updates: []);
+    }
+    List<Category>? categories;
+    List<Account>? accounts;
+    final before = <int, AgentTransactionSummary>{};
+    final plans = <int, ({
+      String type,
+      double amount,
+      int? categoryId,
+      int? accountId,
+      String? note,
+      DateTime happenedAt,
+    })>{};
+
+    for (final transactionId in transactionIds) {
+      final existing = await _repository.getTransactionById(transactionId);
+      if (existing == null || existing.ledgerId != ledgerId) {
+        return _batchFailure(transactionId, 'not_found');
+      }
+      final nextType = type ?? existing.type;
+      if (nextType != 'expense' && nextType != 'income') {
+        return _batchFailure(transactionId, 'unsupported_type');
+      }
+      final nextAmount = amount ?? existing.amount;
+      if (!nextAmount.isFinite || nextAmount <= 0) {
+        return _batchFailure(transactionId, 'invalid_amount');
+      }
+
+      var nextCategoryId = existing.categoryId;
+      if (categoryName != null) {
+        categories ??= await _repository.getAllCategoriesIncludingShared();
+        final matches = categories
+            .where((category) =>
+                category.name == categoryName && category.kind == nextType)
+            .toList();
+        if (matches.isEmpty) {
+          return _batchFailure(transactionId, 'category_not_found');
+        }
+        nextCategoryId = matches.first.id;
+      }
+
+      var nextAccountId = existing.accountId;
+      if (accountName != null) {
+        accounts ??= await _repository.getAllAccounts();
+        final matches =
+            accounts.where((account) => account.name == accountName).toList();
+        if (matches.isEmpty) {
+          return _batchFailure(transactionId, 'account_not_found');
+        }
+        nextAccountId = matches.first.id;
+      }
+
+      final nextNote = note ?? existing.note;
+      final nextHappenedAt = happenedAt ?? existing.happenedAt;
+      if (nextType == existing.type &&
+          nextAmount == existing.amount &&
+          nextCategoryId == existing.categoryId &&
+          nextAccountId == existing.accountId &&
+          nextNote == existing.note &&
+          nextHappenedAt == existing.happenedAt) {
+        return _batchFailure(transactionId, 'no_change');
+      }
+
+      final snapshot = await getTransaction(
+        ledgerId: ledgerId,
+        transactionId: transactionId,
+      );
+      if (snapshot == null) return _batchFailure(transactionId, 'not_found');
+      before[transactionId] = snapshot;
+      plans[transactionId] = (
+        type: nextType,
+        amount: nextAmount,
+        categoryId: nextCategoryId,
+        accountId: nextAccountId,
+        note: nextNote,
+        happenedAt: nextHappenedAt,
+      );
+    }
+
+    // One authorization covers the whole batch, so partial writes must not
+    // happen: apply every row in a single database transaction.
+    await _database.transaction(() async {
+      for (final entry in plans.entries) {
+        await _repository.updateTransaction(
+          id: entry.key,
+          type: entry.value.type,
+          amount: entry.value.amount,
+          categoryId: entry.value.categoryId,
+          note: entry.value.note,
+          happenedAt: entry.value.happenedAt,
+          accountId: entry.value.accountId,
+        );
+      }
+    });
+
+    final updates = <AgentUpdateToolResult>[];
+    for (final transactionId in plans.keys) {
+      final previous = before[transactionId]!;
+      final updated = await getTransaction(
+        ledgerId: ledgerId,
+        transactionId: transactionId,
+      );
+      if (updated == null) {
+        updates.add(AgentUpdateToolResult(
+          success: false,
+          transactionId: transactionId,
+          reason: 'update_failed',
+        ));
+        continue;
+      }
+      updates.add(AgentUpdateToolResult(
+        success: true,
+        transactionId: transactionId,
+        before: previous.toToolData(),
+        after: updated.toToolData(),
+        changes: _updateChanges(previous, updated),
+      ));
+    }
+    return AgentBatchUpdateToolResult(updates: updates);
+  }
+
+  AgentBatchUpdateToolResult _batchFailure(int transactionId, String reason) =>
+      AgentBatchUpdateToolResult(updates: [
+        AgentUpdateToolResult(
+          success: false,
+          transactionId: transactionId,
+          reason: reason,
+        ),
+      ]);
+}
+
+List<Map<String, Object?>> _updateChanges(
+  AgentTransactionSummary before,
+  AgentTransactionSummary after,
+) {
+  final changes = <Map<String, Object?>>[];
+  void add(String field, Object? from, Object? to) {
+    if (from == to) return;
+    changes.add({'field': field, 'before': from, 'after': to});
+  }
+
+  add('amount', before.amount, after.amount);
+  add('type', before.type, after.type);
+  add('category', before.category?.name, after.category?.name);
+  add('account', before.account?.name, after.account?.name);
+  add('note', _clip(before.note, 160), _clip(after.note, 160));
+  add('happenedAt', before.happenedAt.toIso8601String(),
+      after.happenedAt.toIso8601String());
+  return changes;
 }
 
 String _ledgerCurrency(Ledger? ledger) {
@@ -759,17 +1073,30 @@ final class LocalAgentTools {
   final int? sourceMessageId;
   final AppLocalizations? l10n;
   AgentRecordToolResult? savedRecord;
+  AgentBatchUpdateToolResult? savedUpdate;
 
   static const _maximumRows = 20;
   static const _maximumRecurringTransactions = 20;
+  static const _maximumBatchUpdates = 20;
 
   final AgentScope scope;
   final LocalAgentToolGateway gateway;
   final DateTime Function() _now;
   final Map<String, AgentRecordToolResult> _recordResults = {};
+  final Map<String, AgentBatchUpdateToolResult> _updateResults = {};
+  final Set<int> _locatedTransactionIds = {};
+  bool _updateUndone = false;
 
   AgentRecordToolResult? recordResultFor(AgentToolCall call) =>
       _recordResults[call.id];
+
+  AgentBatchUpdateToolResult? updateResultFor(AgentToolCall call) =>
+      _updateResults[call.id];
+
+  /// True once the user undid the update produced in this run.
+  bool get updateUndone => _updateUndone;
+
+  void markUpdateUndone() => _updateUndone = true;
 
   bool get needsCategoryChoice =>
       _recordResults.values.any((record) => record.categoryChoice != null);
@@ -800,6 +1127,10 @@ final class LocalAgentTools {
       'record_transaction_from_text': _CallbackTool(
         'record_transaction_from_text',
         _recordTransaction,
+      ),
+      'update_transaction': _CallbackTool(
+        'update_transaction',
+        _updateTransaction,
       ),
       'save_explicit_memory': _CallbackTool(
         'save_explicit_memory',
@@ -847,6 +1178,21 @@ final class LocalAgentTools {
         ],
         singleUse: true,
         matcher: _looksLikeTransactionEntry,
+      ),
+      descriptor(
+        'update_transaction',
+        resident: true,
+        terms: const [
+          '改成',
+          '改为',
+          '修改',
+          '更正',
+          '调整',
+          '改成多少',
+          'update',
+          'change',
+        ],
+        matcher: _looksLikeTransactionUpdate,
       ),
       descriptor(
         'query_transactions',
@@ -944,6 +1290,13 @@ final class LocalAgentTools {
         groupLimit: _boundedIntArgument(call, 'limit', fallback: _maximumRows)
             .clamp(1, _maximumRows),
         includeExcluded: true);
+    final items = summary['items'];
+    if (items is List) {
+      for (final item in items) {
+        final id = item is Map ? item['id'] : null;
+        if (id is int) _locatedTransactionIds.add(id);
+      }
+    }
     return {...summary, if (period?.asOf != null) 'asOf': period!.asOf};
   }
 
@@ -1281,6 +1634,62 @@ final class LocalAgentTools {
     return result.toToolData();
   }
 
+  Future<Map<String, Object?>> _updateTransaction(AgentToolCall call) async {
+    if (scope.ledgerId == null) {
+      return const {'success': false, 'reason': 'missing_transaction_id'};
+    }
+    final ids = <int>{};
+    final rawId = call.arguments['transactionId'];
+    if (rawId is int && rawId > 0) ids.add(rawId);
+    final rawIds = call.arguments['transactionIds'];
+    if (rawIds is List) {
+      ids.addAll(rawIds.whereType<int>().where((id) => id > 0));
+    }
+    if (ids.isEmpty) {
+      return const {'success': false, 'reason': 'missing_transaction_id'};
+    }
+    if (ids.length > _maximumBatchUpdates) {
+      return const {'success': false, 'reason': 'too_many_transactions'};
+    }
+    // Only ids the model actually saw in this run's query results may be
+    // written; this blocks guessed or remembered ids from another ledger.
+    if (ids.any((id) => !_locatedTransactionIds.contains(id))) {
+      return const {'success': false, 'reason': 'not_located'};
+    }
+    final rawAmount = call.arguments['amount'];
+    final rawType = call.arguments['type'];
+    final rawTime = call.arguments['time'];
+    final String? category = _trimmedArgument(call, 'category');
+    final String? account = _trimmedArgument(call, 'account');
+    final String? note = call.arguments.containsKey('note')
+        ? _stringOrNull(call.arguments['note'])
+        : null;
+    final result = await gateway.updateTransactions(
+      ledgerId: _ledgerId,
+      transactionIds: ids.toList(),
+      amount: rawAmount is num ? rawAmount.toDouble() : null,
+      type: rawType is String && (rawType == 'expense' || rawType == 'income')
+          ? rawType
+          : null,
+      categoryName: category,
+      accountName: account,
+      note: note,
+      happenedAt: rawTime is String ? DateTime.tryParse(rawTime) : null,
+    );
+    if (call.id.isNotEmpty) _updateResults[call.id] = result;
+    if (result.success) savedUpdate = result;
+    return result.toToolData();
+  }
+
+  String? _trimmedArgument(AgentToolCall call, String key) {
+    final value = call.arguments[key];
+    if (value is! String) return null;
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  String? _stringOrNull(Object? value) => value is String ? value : null;
+
   Future<Map<String, Object?>> _saveMemory(AgentToolCall call) async {
     final content = call.arguments['content'];
     if (content is! String || content.trim().isEmpty) {
@@ -1544,6 +1953,22 @@ bool _looksLikeTransactionEntry(String query) {
     'record',
     'spent',
     'paid',
+  ];
+  return cues.any(query.contains);
+}
+
+bool _looksLikeTransactionUpdate(String query) {
+  const cues = <String>[
+    '改成',
+    '改为',
+    '修改',
+    '更正',
+    '调整',
+    '换成',
+    '记成',
+    'change to',
+    'update to',
+    'edit',
   ];
   return cues.any(query.contains);
 }

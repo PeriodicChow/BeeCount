@@ -39,7 +39,7 @@ void main() {
     expect(find.text('只读工具'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('数据修改工具'), 160);
     expect(find.text('数据修改工具'), findsOneWidget);
-    expect(find.text('每次询问'), findsNWidgets(3));
+    expect(find.text('每次询问'), findsNWidgets(4));
     await tester.scrollUntilVisible(
       find.byKey(
         const ValueKey('permission-status-record_transaction_from_text'),

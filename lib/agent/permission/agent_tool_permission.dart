@@ -45,6 +45,11 @@ final class AgentToolPermissionCatalog {
       mutatesLocalData: true,
     ),
     AgentToolPermissionDescriptor(
+      toolName: 'update_transaction',
+      defaultPermission: AgentToolPermission.ask,
+      mutatesLocalData: true,
+    ),
+    AgentToolPermissionDescriptor(
       toolName: 'save_explicit_memory',
       defaultPermission: AgentToolPermission.ask,
       mutatesLocalData: true,

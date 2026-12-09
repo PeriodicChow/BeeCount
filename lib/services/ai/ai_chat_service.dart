@@ -224,12 +224,16 @@ class AIResponse {
   final String? supplementalText;
   final int? receiptMessageId;
 
+  /// 单笔修改交易的回执（before / after / changes），供对话卡片展示与撤销。
+  final List<Map<String, Object?>> updates;
+
   AIResponse({
     required this.type,
     required this.text,
     this.wasStopped = false,
     this.bills = const [],
     this.transactionIds = const [],
+    this.updates = const [],
     this.action,
     this.followUpSuggestions = const [],
     this.allowPromptSuggestions = false,
@@ -267,9 +271,26 @@ class AIResponse {
           receiptMessageId: receiptMessageId,
           bills: bills,
           transactionIds: transactionIds,
+          updates: updates,
           action: action,
           allowPromptSuggestions: allowPromptSuggestions,
           followUpSuggestions: List.unmodifiable(suggestions));
+
+  /// Attaches the single-transaction update evidence (before/after/changes).
+  AIResponse withUpdates(List<Map<String, Object?>> updates) => AIResponse(
+        type: type,
+        text: text,
+        wasStopped: wasStopped,
+        queryContext: queryContext,
+        supplementalText: supplementalText,
+        receiptMessageId: receiptMessageId,
+        bills: bills,
+        transactionIds: transactionIds,
+        updates: List.unmodifiable(updates),
+        action: action,
+        allowPromptSuggestions: allowPromptSuggestions,
+        followUpSuggestions: followUpSuggestions,
+      );
 
   /// 多笔/单笔统一入口。bills 与 txIds 必须等长且非空。
   ///
